@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apotek SehatDesa — Medicine Stock (Open Agentic Web peer)</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 20px; line-height: 1.55; color: #1d2b26; }
+h1 { color: #1d4ed8; } table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+th, td { border: 1px solid #dfe8e3; padding: 8px 10px; text-align: left; font-size: 14px; }
+th { background: #eef4f1; } .out { color: #b3261e; font-weight: 600; }
+input { padding: 10px; width: 70%; border: 1px solid #dfe8e3; border-radius: 8px; }
+button { padding: 10px 16px; background: #1d4ed8; color: #fff; border: none; border-radius: 8px; cursor: pointer; }
+#answer { margin-top: 12px; background: #eef4f1; padding: 12px; border-radius: 10px; }
+code { background: #eef4f1; padding: 1px 5px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<h1>💊 Apotek SehatDesa</h1>
+<p>Medicine-stock peer network for the open agentic web (MVP Profile 0.3). This site publishes
+<a href="./agent-manifest.json"><code>agent-manifest.json</code></a> and
+<a href="./apotek_stock.network.json"><code>apotek_stock.network.json</code></a>. Other agent sites load its
+<code>apotek_stock</code> network and run it in the visitor's browser — the peer never receives the visitor's LLM key.</p>
+<h2>Public stock list</h2>
+<table id="stock-table"><thead><tr><th>Medicine</th><th>Stock</th><th>Price</th></tr></thead><tbody></tbody></table>
+<h2>Ask the stock assistant</h2>
+<input id="q" type="text" placeholder="Is paracetamol in stock?">
+<button id="ask">Ask</button>
+<div id="answer"></div>
+<p><a href="https://bubu-agent.github.io/sehatdesa-agentic-web/">← SehatDesa health post (caller site)</a></p>
+<script type="module">
+import { createRuntime } from "./js/runtime.js";
+import { createDemoEngine } from "./js/demo-engine.js";
+const stock = await (await fetch("./data/stock.json")).json();
+document.querySelector("#stock-table tbody").innerHTML = stock.map((s) =>
+  `<tr><td>${s.name} ${s.strength}</td><td class="${s.in_stock ? "" : "out"}">${s.in_stock ? s.quantity + " " + s.unit : "Out of stock (restock " + s.restock + ")"}</td><td>Rp${s.price_idr.toLocaleString("id-ID")} / ${s.unit.replace(/s$/, "")}</td></tr>`).join("");
+const runtime = createRuntime({
+  demo: createDemoEngine({
+    getFacilities: async () => ({ status: "succeeded", result: [] }),
+    getSlots: async () => ({ status: "succeeded", result: { slots: [] } }),
+    bookVisit: async () => ({ status: "succeeded", result: {} }),
+    getStock: async (med) => stock.find((s) => s.name.toLowerCase() === med.toLowerCase()) || null,
+  }),
+  onConsent: async () => false,
+  onActionConfirm: async () => false,
+});
+runtime.registerAction({
+  name: "apotek_check_stock", description: "Checks medicine stock from the public stock list.",
+  effect: "read",
+  parameters: { type: "object", properties: { medicine: { type: "string" } }, required: ["medicine"] },
+  handler: async ({ medicine }) => {
+    const s = stock.find((x) => x.name.toLowerCase() === (medicine || "").toLowerCase());
+    if (!s) return { status: "succeeded", ok: false, reason: `No stock information for "${medicine}".` };
+    return { status: "succeeded", result: s };
+  },
+});
+await runtime.loadManifest("./agent-manifest.json");
+await runtime.loadNetwork("./apotek_stock.network.json");
+const ask = async () => {
+  const q = document.getElementById("q").value.trim();
+  if (!q) return;
+  document.getElementById("answer").textContent = "Checking…";
+  const out = await runtime.run(q);
+  document.getElementById("answer").textContent = out.status === "succeeded" ? out.text : ("Error: " + out.reason);
+};
+document.getElementById("ask").addEventListener("click", ask);
+document.getElementById("q").addEventListener("keydown", (e) => { if (e.key === "Enter") ask(); });
+</script>
+</body>
+</html>
